@@ -4188,6 +4188,43 @@ function (window, undefined) {
 		this.sortedCache.clean();
 		this.typedCache.clean();
 	};
+	/**
+	 * Exact-match index over cached lookup elements ({v, i} or plain elements).
+	 * Built once per element array and element type; the array is dropped with its cache entry when the range changes.
+	 * Strings compare case-insensitively like searchRegExp2 without wildcards; a key with * ? or ~ returns null (caller scans).
+	 * @return {number|null} matching index, -1 when absent, null when the index does not apply
+	 */
+	function getExactMatchIndex(arr, a0Type, a0Value) {
+		let isString = cElementType.string === a0Type;
+		if (!(isString || cElementType.number === a0Type || cElementType.bool === a0Type)) {
+			return null;
+		}
+		let key = isString ? a0Value.toString().toLowerCase() : a0Value;
+		if (isString && /[*?~]/.test(key)) {
+			return null;
+		}
+		let byType = arr.exactMatchIndex;
+		if (!byType) {
+			byType = arr.exactMatchIndex = {};
+		}
+		let map = byType[a0Type];
+		if (!map) {
+			map = byType[a0Type] = new Map();
+			for (let i = 0; i < arr.length; ++i) {
+				let item = undefined !== arr[i].v ? arr[i].v : arr[i];
+				if (item.type !== a0Type) {
+					continue;
+				}
+				let k = isString ? item.toString().toLowerCase() : item.getValue();
+				if (!map.has(k)) {
+					map.set(k, undefined !== arr[i].i ? arr[i].i : i);
+				}
+			}
+		}
+		let found = map.get(key);
+		return undefined === found ? -1 : found;
+	}
+
 	function MatchCache() {
 		VHLOOKUPCache.call(this);
 	}
@@ -4407,6 +4444,13 @@ function (window, undefined) {
 		}
 
 		let item, index = -1, curIndex;
+		// exact match without wildcards: one hash index per cached range instead of a linear scan per call
+		if (0 === a2Value) {
+			let exact = getExactMatchIndex(arr, a0Type, a0Value);
+			if (null !== exact) {
+				return (-1 < exact) ? new cNumber(exact + 1) : new cError(cErrorType.not_available);
+			}
+		}
 		for (let i = 0; i < arr.length; ++i) {
 			item = undefined !== arr[i].v ? arr[i].v : arr[i];
 			curIndex = undefined !== arr[i].i ? arr[i].i : i;
